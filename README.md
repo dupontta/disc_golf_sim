@@ -1,36 +1,59 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FlightLab 🥏
 
-## Getting Started
+A disc golf flight simulator and bag analyzer built in TypeScript.
 
-First, run the development server:
+I built this as a side project to scratch a disc golf itch *and* get my hands dirty with Next.js App Router, SQLite/Drizzle, and a bit of flight math (without going full aerospace PhD).
+
+## What it does
+
+- **2D Throw Simulator (`/`)**
+  - Pick a PDGA-approved disc and see how it *actually* flies for **your** arm instead of a touring pro's.
+  - Supports **Righty / Lefty**, **Backhand / Forehand**, and **Both overlaid** with separate BH and FH power sliders.
+  - **Two ways to dial in power:**
+    - **Distance (ft):** Just slide how far you throw.
+    - **TechDisc (MPH):** Plug in your launch speed, optional spin (`RPM`), launch angle (default `9°`), hyzer angle, and nose angle.
+  - Toggle disc wear (`new`, `seasoned`, `beat-in`) to see why that beat-up midrange keeps drifting right instead of fading back.
+- **Bag Analyzer (`/bag`)**
+  - Add the discs in your bag and see where your actual gaps or overlaps are—adjusted for your BH and FH power.
+  - Shows a **5×3 Effective Stability Matrix**, **BH + FH Fairway Coverage** (Finish Left / Straight / Right), overlap alerts, and disc recommendations you can preview right over your bag chart.
+- **PDGA Disc Catalog (`/discs`)**
+  - Browse discs with their PDGA physical specs (rim width, rim depth, diameter, max weight, cert #) plus custom SVG disc & rim cross-section previews.
+  - Includes `npm run sync:pdga` to pull the official PDGA Approved Discs CSV and match flight numbers from the DiscIt API.
+
+## Tech Stack
+
+- **Next.js 16 (App Router)** + **React 19** + **TypeScript**
+- **Tailwind CSS** + **Lucide Icons**
+- **SQLite** (`better-sqlite3`) + **Drizzle ORM** (zero-config `./local.db` for local dev)
+- **Node `node:test`** via `tsx` for unit tests
+
+## Running it locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Head to [http://localhost:3000](http://localhost:3000). The SQLite database (`./local.db`) initializes and seeds itself automatically on first load with 45 starter discs and a sample bag.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Handy scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `npm run dev` — Run the dev server
+- `npm test` — Run unit tests (`src/lib/**/*.test.ts`)
+- `npm run lint` — Run ESLint
+- `npm run build` — Production build + TypeScript check
+- `npm run sync:pdga` — Pull the full PDGA approved CSV + DiscIt flight numbers (or pass `-- --file=./your.csv`)
 
-## Learn More
+## Notes on the math
 
-To learn more about Next.js, take a look at the following resources:
+Instead of full 3D fluid dynamics, the simulator uses a 60-step 2D roll-physics loop (high-speed turn rolls the disc one way, drag slows it down, low-speed fade rolls it back—giving realistic S-curves). Spin ratios, nose-angle dropoff, and launch-angle carry curves were calibrated against ~12,000+ TechDisc tournament throws.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Project layout
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/lib/flight-sim/` — Pure TS flight simulator & tests
+- `src/lib/bag-analyzer/` — Bag matrix, overlap detection & recommender
+- `src/lib/pdga-sync/` — PDGA CSV parser & spec-based flight estimator
+- `src/db/` — Drizzle schema, local SQLite setup & seed data
+- `src/app/` — Next.js pages (`/`, `/bag`, `/discs`) and `/api/*` routes
+- `src/components/` — Interactive UI & SVG flight charts
+- `scripts/sync-pdga.ts` — Weekly PDGA catalog sync script

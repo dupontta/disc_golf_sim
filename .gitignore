@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local sqlite database
+*.db
+*.db-shm
+*.db-wal
+
+# local CSV datasets (TechDisc & PDGA exports)
+*.csv
