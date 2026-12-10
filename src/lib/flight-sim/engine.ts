@@ -4,6 +4,7 @@ import type {
   EffectiveRatings,
   FlightPoint,
   Handedness,
+  NormalizedThrowInput,
   PhysicsSummary,
   SimulatedFlight,
   ThrowInput,
@@ -97,7 +98,26 @@ export function getSpinDirectionSign(
   return isClockwise ? 1 : -1;
 }
 
-export function normalizeThrowInput(rawInput: ThrowInput): Required<ThrowInput> {
+/**
+ * Calculates headwind & crosswind components from wind speed & direction
+ * (0° = headwind, 90° = blowing L->R, 180° = tailwind, 270° = blowing R->L)
+ */
+function getWindComponents(windMph: number, windAngleDeg: number) {
+  const windRad = (windAngleDeg * Math.PI) / 180;
+  return {
+    headwindMph: windMph * Math.cos(windRad),   // + headwind, - tailwind
+    crosswindMph: windMph * Math.sin(windRad),  // + blowing L->R, - blowing R->L
+  };
+}
+
+/**
+ * Computes the wind mass multiplier based on disc weight (lighter discs are more affected by wind).
+ */
+function getWindMassMultiplier(weightGrams: number): number {
+  return clamp(175 / weightGrams, 0.9, 1.35);
+}
+
+export function normalizeThrowInput(rawInput: ThrowInput, disc: DiscSpec): Required<NormalizedThrowInput> {
   const mode = rawInput.powerInputMode ?? "distance";
   const resolvedDistFt = clamp(rawInput.maxDistanceFt ?? 300, 100, 620);
   const resolvedMph = clamp(
@@ -127,6 +147,13 @@ export function normalizeThrowInput(rawInput: ThrowInput): Required<ThrowInput> 
     noseAngleDeg: clamp(rawInput.noseAngleDeg ?? 0, -8, 12),
     wear: rawInput.wear ?? "new",
     fhSpinFactor,
+    windMph: clamp(rawInput.windMph ?? 0, 0, 25),
+    windAngleDeg: clamp(rawInput.windAngleDeg ?? 0, 0, 360),
+    weightGrams: clamp(
+      rawInput.weightGrams ?? disc.maxWeightGrams ?? 175,
+      130,
+      200
+    ),
   };
 }
 
@@ -136,25 +163,41 @@ export function normalizeThrowInput(rawInput: ThrowInput): Required<ThrowInput> 
  *  - Spin-to-speed gyroscopic stability (RPM/MPH relative to BH baseline 18.54)
  *  - Disc wear (new / seasoned / beat-in)
  *  - Nose angle & launch angle aerodynamic effects
+ *  - Wind effects (headwind/tailwind)
+ *  - Disc weight (optional override)
  */
 export function computeEffectiveRatings(
   disc: DiscSpec,
   rawInput: ThrowInput
 ): EffectiveRatings {
-  const input = normalizeThrowInput(rawInput);
-
-  const referenceDistFt =
-    input.powerInputMode === "mph"
-      ? mphToPotentialDistanceFt(input.speedMph)
-      : input.maxDistanceFt;
+  const input = normalizeThrowInput(rawInput, disc);
+  const { headwindMph } = getWindComponents(input.windMph, input.windAngleDeg);
 
   const estimatedMph =
     input.powerInputMode === "mph"
       ? round2(input.speedMph)
       : distanceFtToMph(input.maxDistanceFt);
 
+  const refWeight = disc.maxWeightGrams ?? 175;
+  const weightDelta = refWeight - input.weightGrams;
+  // Lighter discs accelerate ~0.07 mph faster per gram lighter
+  const weightAdjustedMph = estimatedMph + weightDelta * 0.07;
+  const windMassMultiplier = getWindMassMultiplier(input.weightGrams);
+  const apparentMph = clamp(
+    weightAdjustedMph + headwindMph * windMassMultiplier,
+    20,
+    95
+  );
+
+  const referenceDistFt =
+    input.powerInputMode === "mph"
+      ? mphToPotentialDistanceFt(input.speedMph)
+      : input.maxDistanceFt;
+
   const effectiveArmSpeed = estimateEffectiveArmSpeed(referenceDistFt);
-  const speedDelta = round2(effectiveArmSpeed - disc.speed);
+  const apparentDistFt = mphToPotentialDistanceFt(apparentMph);
+  const effectiveAirSpeed = estimateEffectiveArmSpeed(apparentDistFt);
+  const speedDelta = round2(effectiveAirSpeed - disc.speed);
 
   let turnPowerShift = 0;
   let fadePowerShift = 0;
@@ -171,7 +214,7 @@ export function computeEffectiveRatings(
   // Gyroscopic stability from actual spin-to-speed ratio:
   // Baseline BH is 18.54 rpm/mph. Lower spin (e.g. FH ~14.18) reduces gyroscopic
   // resistance, allowing more turn; high spin (>20 rpm/mph) keeps the disc straighter.
-  const rpmPerMph = round2(input.spinRpm / Math.max(20, estimatedMph));
+  const rpmPerMph = round2(input.spinRpm / Math.max(20, apparentMph));
   const spinRatioDelta = (rpmPerMph - EMPIRICAL_BH_RPM_PER_MPH) / EMPIRICAL_BH_RPM_PER_MPH;
   const gyroTurnShift = clamp(spinRatioDelta * 1.45, -0.95, 0.65);
 
@@ -183,13 +226,16 @@ export function computeEffectiveRatings(
   const excessHighLaunch = Math.max(0, input.launchAngleDeg - 12);
   const launchFadeShift = excessHighLaunch * 0.05;
 
+  const weightTurnShift = -weightDelta * 0.022; // 150g acts ~0.55 more understable
+
   const effectiveTurn = round2(
     clamp(
       disc.turn +
         turnPowerShift +
         wearOffset.turn +
         gyroTurnShift +
-        noseTurnShift,
+        noseTurnShift +
+        weightTurnShift,
       -5.5,
       2.5
     )
@@ -216,7 +262,8 @@ export function computeEffectiveRatings(
 
   return {
     effectiveArmSpeed,
-    estimatedMph,
+    effectiveAirSpeed,
+    estimatedMph: weightAdjustedMph,
     spinRpm: Math.round(input.spinRpm),
     rpmPerMph,
     speedDelta,
@@ -225,6 +272,7 @@ export function computeEffectiveRatings(
     netStability,
     directionSign,
     powerAssessment,
+    weightDelta
   };
 }
 
@@ -237,7 +285,8 @@ export function computeEffectiveRatings(
 function computePathLengthFt(
   disc: DiscSpec,
   input: Required<ThrowInput>,
-  effective: EffectiveRatings
+  effective: EffectiveRatings,
+  windComponents = getWindComponents(input.windMph, input.windAngleDeg)
 ): { pathLengthFt: number; groundCutRatio: number } {
   const baseDriverPotentialFt =
     input.powerInputMode === "mph"
@@ -324,6 +373,17 @@ function computePathLengthFt(
     1.0
   );
 
+  // ground carry factor
+  const windMassMultiplier = getWindMassMultiplier(input.weightGrams ?? disc.maxWeightGrams ?? 175);
+  const windCarryFactor = clamp(
+    1 - windComponents.headwindMph * windMassMultiplier * 0.011,
+    0.68,
+    1.25
+  );
+
+  // lighter discs accelerate faster, but lose more distance in wind; heavier discs accelerate slower, but carry better in wind
+  const weightCarryFactor = clamp(1 + effective.weightDelta * 0.0014, 0.96, 1.04)
+
   const rawDist =
     baseDriverPotentialFt *
     speedCeilingRatio *
@@ -333,7 +393,9 @@ function computePathLengthFt(
     noseFactor *
     spinFactor *
     glideFactor *
-    hyzerPenalty;
+    hyzerPenalty *
+    windCarryFactor *
+    weightCarryFactor;
 
   return {
     pathLengthFt: round2(clamp(rawDist, 55, 640)),
@@ -348,16 +410,18 @@ export function simulateFlight(
   disc: DiscSpec,
   rawInput: ThrowInput
 ): SimulatedFlight {
-  const input = normalizeThrowInput(rawInput);
+  const input = normalizeThrowInput(rawInput, disc);
+  const windComponents = getWindComponents(input.windMph, input.windAngleDeg);
   const effective = computeEffectiveRatings(disc, input);
   const { pathLengthFt, groundCutRatio } = computePathLengthFt(
     disc,
     input,
-    effective
+    effective,
+    windComponents
   );
   const dir = effective.directionSign;
 
-  const dragDecayK = round2(
+  let dragDecayK = round2(
     clamp(
       0.72 +
         (12 - disc.speed) * 0.032 +
@@ -367,6 +431,9 @@ export function simulateFlight(
       1.45
     )
   );
+
+  const weightDragDelta = effective.weightDelta * 0.003;
+  dragDecayK += weightDragDelta;
 
   const STEPS = 60;
   const activeSteps = Math.max(18, Math.round(STEPS * groundCutRatio));
@@ -398,7 +465,9 @@ export function simulateFlight(
   let peakTurnAtDownrangeFt = 0;
   let maxFadeOffsetFt = 0;
   let maxRollTurnDeg = Math.min(0, rollDeg);
-
+  let xWindFt = 0;
+  
+  const windMassMultiplier = getWindMassMultiplier(input.weightGrams);
   const turnGain = 38;
   const fadeGain = 158;
 
@@ -439,7 +508,11 @@ export function simulateFlight(
     y += Math.cos(headingRad) * stepDist;
 
     const tEnd = (i + 1) / activeSteps;
-    const xWorld = round2(xCanon * dir);
+    
+    // Wind effect: crosswind component (positive = blowing L->R, negative = blowing R->L)
+    xWindFt += windComponents.crosswindMph * windMassMultiplier * 1.35 * dt;
+    const xWorld = round2(xCanon * dir + xWindFt);
+
     const yWorld = round2(y);
 
     points.push({

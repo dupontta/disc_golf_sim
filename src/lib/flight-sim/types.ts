@@ -52,7 +52,14 @@ export interface ThrowInput {
   noseAngleDeg?: number; // + = nose up, 0 = flat, - = nose down
   wear?: DiscWear;
   fhSpinFactor?: number; // 0..1, overrides default 0.4 for FH when spinRpm isn't specified
+  windMph?: number; // optional (0–25 mph; direction set by windAngleDeg)
+  windAngleDeg?: number; // optional (0 = headwind, 90 = blowing L->R / from left, 180 = tailwind, 270 = blowing R->L / from right)
+  weightGrams?: number | null; // optional override for disc weight (defaults to disc spec maxWeightGrams)
 }
+
+export type NormalizedThrowInput = {
+  [K in keyof ThrowInput]-?: NonNullable<ThrowInput[K]>;
+};
 
 export interface Point2D {
   xFt: number; // + = right of teepad, - = left of teepad
@@ -66,16 +73,18 @@ export interface FlightPoint extends Point2D {
 }
 
 export interface EffectiveRatings {
-  effectiveArmSpeed: number;
+  effectiveArmSpeed: number; // calm-air arm speed rating from throw power
+  effectiveAirSpeed: number; // apparent airspeed rating including headwind/tailwind
   estimatedMph: number;
   spinRpm: number;
   rpmPerMph: number;
-  speedDelta: number; // effectiveArmSpeed - disc.speed
+  speedDelta: number; // effectiveAirSpeed - disc.speed
   effectiveTurn: number;
   effectiveFade: number;
   netStability: number; // effectiveTurn + effectiveFade
   directionSign: 1 | -1; // +1: RHBH/LHFH (turn right, fade left); -1: LHBH/RHFH
   powerAssessment: "underpowered" | "matched" | "overpowered";
+  weightDelta: number; // disc weight minus spec maxWeightGrams (negative = heavier than spec)
 }
 
 export interface PhysicsSummary {

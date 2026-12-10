@@ -18,6 +18,7 @@ import type {
   PowerInputMode,
 } from "@/lib/flight-sim/types";
 import type { CatalogDisc } from "@/db/queries";
+import { WindControls } from "./WindControls";
 
 interface SimulatorClientProps {
   discs: CatalogDisc[];
@@ -63,6 +64,9 @@ export function SimulatorClient({
   const [fhSpinFactor, setFhSpinFactor] = useState(initialProfile.fhSpinFactor);
   const [wear, setWear] = useState<DiscWear>("new");
   const [showMath, setShowMath] = useState(true);
+  const [windMph, setWindMph] = useState(0);
+  const [windAngleDeg, setWindAngleDeg] = useState(0);
+  const [weightGrams, setWeightGrams] = useState<number | null>(null);
 
   const [baggedIds, setBaggedIds] = useState<Set<string>>(
     () => new Set(initialBagDiscIds)
@@ -100,6 +104,9 @@ export function SimulatorClient({
       noseAngleDeg: noseDeg,
       wear,
       fhSpinFactor,
+      windMph,
+      windAngleDeg,
+      weightGrams,
     });
   }, [
     selectedDisc,
@@ -113,6 +120,9 @@ export function SimulatorClient({
     noseDeg,
     wear,
     fhSpinFactor,
+    windMph,
+    windAngleDeg,
+    weightGrams,
   ]);
 
   const fhFlight = useMemo(() => {
@@ -129,6 +139,9 @@ export function SimulatorClient({
       noseAngleDeg: noseDeg,
       wear,
       fhSpinFactor,
+      windMph,
+      windAngleDeg,
+      weightGrams,
     });
   }, [
     selectedDisc,
@@ -142,6 +155,9 @@ export function SimulatorClient({
     noseDeg,
     wear,
     fhSpinFactor,
+    windMph,
+    windAngleDeg,
+    weightGrams,
   ]);
 
   const layers: FlightLayer[] = useMemo(() => {
@@ -235,6 +251,11 @@ export function SimulatorClient({
     }
   };
 
+  const handleDiscSelect = (discId: string) => {
+    setSelectedDiscId(discId);
+    setWeightGrams(null);
+  };
+
   const primaryFlight = viewMode === "FH" ? fhFlight : bhFlight;
 
   if (!selectedDisc || !primaryFlight) {
@@ -283,7 +304,18 @@ export function SimulatorClient({
                 <span>Rim {selectedDisc.rimThicknessCm ?? "—"} cm</span>
                 <span>•</span>
                 <span>Max {selectedDisc.maxWeightGrams ?? "—"} g</span>
+                <span>•</span>
+                <span>Selected weight: {weightGrams ?? selectedDisc.maxWeightGrams ?? 175} g</span>
               </div>
+              <input
+                type="range"
+                min={130}
+                max={selectedDisc.maxWeightGrams ?? 200}
+                step={1}
+                value={weightGrams ?? selectedDisc.maxWeightGrams ?? 175}
+                onChange={(e) => setWeightGrams(Number(e.target.value))}
+                className="w-full accent-emerald-400"
+              />
             </div>
           </div>
 
@@ -692,6 +724,14 @@ export function SimulatorClient({
           </div>
         </div>
 
+        {/* Weather & Wind Controls */}
+        <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <h2 className="text-sm font-semibold text-slate-100">
+              Weather & Wind Controls
+            </h2>
+            <WindControls windMph={windMph} windAngleDeg={windAngleDeg} onWindMphChange={setWindMph} onWindAngleChange={setWindAngleDeg} />
+        </div>
+
         {/* Quick Disc Selector List */}
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
           <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -725,7 +765,7 @@ export function SimulatorClient({
                 <button
                   key={d.id}
                   type="button"
-                  onClick={() => setSelectedDiscId(d.id)}
+                  onClick={() => handleDiscSelect(d.id)}
                   className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
                     active
                       ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/40"
@@ -781,6 +821,12 @@ export function SimulatorClient({
                   </div>
                   <div className="mt-0.5 font-mono text-sm font-semibold text-emerald-300">
                     {primaryFlight.effective.effectiveArmSpeed}
+                    {primaryFlight.effective.effectiveAirSpeed !==
+                      primaryFlight.effective.effectiveArmSpeed && (
+                      <span className="ml-1.5 text-xs font-normal text-amber-300">
+                        ({primaryFlight.effective.effectiveAirSpeed} air)
+                      </span>
+                    )}
                   </div>
                   <div className="text-[10px] text-slate-500">
                     ~{Math.round(primaryFlight.effective.estimatedMph)} mph •{" "}

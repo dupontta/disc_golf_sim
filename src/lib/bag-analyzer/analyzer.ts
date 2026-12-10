@@ -115,6 +115,7 @@ export function analyzeBag(
       noseAngleDeg: profile.defaultNoseDeg,
       wear: item.wear,
       fhSpinFactor: profile.fhSpinFactor,
+      weightGrams: item.weightGrams,
     });
 
     const fhFlight = simulateFlight(item.disc, {
@@ -128,6 +129,7 @@ export function analyzeBag(
       noseAngleDeg: profile.defaultNoseDeg,
       wear: item.wear,
       fhSpinFactor: profile.fhSpinFactor,
+      weightGrams: item.weightGrams,
     });
 
     // In COMBINED mode, matrix stability reflects the higher-powered primary throw

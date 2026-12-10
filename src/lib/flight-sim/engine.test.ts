@@ -250,4 +250,138 @@ describe("flight-sim engine", () => {
     assert.ok(lowSpin.effective.effectiveTurn < highSpin.effective.effectiveTurn);
     assert.ok(highSpin.totalDistanceFt > lowSpin.totalDistanceFt);
   });
+
+  it("applies wind effects to distance and lateral drift", () => {
+    const noWind = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+    });
+    const headwind = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      windMph: 10,
+      windAngleDeg: 0,
+    });
+    const tailwind = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      windMph: 10,
+      windAngleDeg: 180,
+    });
+    const crosswindRight = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      windMph: 10,
+      windAngleDeg: 90,
+    });
+    const crosswindLeft = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      windMph: 10,
+      windAngleDeg: 270,
+    });
+
+    assert.ok(headwind.totalDistanceFt < noWind.totalDistanceFt);
+    assert.ok(tailwind.totalDistanceFt > noWind.totalDistanceFt);
+    assert.ok(crosswindRight.landing.xFt > noWind.landing.xFt);
+    assert.ok(crosswindLeft.landing.xFt < noWind.landing.xFt);
+    assert.equal(
+      headwind.effective.effectiveArmSpeed,
+      noWind.effective.effectiveArmSpeed
+    );
+    assert.ok(
+      headwind.effective.effectiveAirSpeed > noWind.effective.effectiveAirSpeed
+    );
+    assert.ok(
+      tailwind.effective.effectiveAirSpeed < noWind.effective.effectiveAirSpeed
+    );
+  });
+
+  it("applies weight effects to acceleration and wind carry", () => {
+    const lightCalm = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      weightGrams: 155,
+    });
+    const heavyCalm = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      weightGrams: 175,
+    });
+    const lightHeadwind = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      weightGrams: 155,
+      windMph: 15,
+      windAngleDeg: 0,
+    });
+    const heavyHeadwind = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      weightGrams: 175,
+      windMph: 15,
+      windAngleDeg: 0,
+    });
+    const lightCrosswind = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      weightGrams: 155,
+      windMph: 15,
+      windAngleDeg: 90,
+    });
+    const heavyCrosswind = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      weightGrams: 175,
+      windMph: 15,
+      windAngleDeg: 90,
+    });
+
+    assert.ok(lightCalm.effective.estimatedMph > heavyCalm.effective.estimatedMph);
+    assert.ok(
+      lightCalm.effective.effectiveAirSpeed > heavyCalm.effective.effectiveAirSpeed
+    );
+    assert.ok(lightCalm.totalDistanceFt > heavyCalm.totalDistanceFt);
+
+    const lightLoss = lightCalm.totalDistanceFt - lightHeadwind.totalDistanceFt;
+    const heavyLoss = heavyCalm.totalDistanceFt - heavyHeadwind.totalDistanceFt;
+    assert.ok(lightLoss > heavyLoss);
+
+    const lightDrift = Math.abs(
+      lightCrosswind.landing.xFt - lightCalm.landing.xFt
+    );
+    const heavyDrift = Math.abs(
+      heavyCrosswind.landing.xFt - heavyCalm.landing.xFt
+    );
+    assert.ok(lightDrift > heavyDrift);
+  });
+
+  it("applies weight effects to turn and fade for a given disc, with lighter discs turning more and fading less", () => {
+    const lightDisc = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      weightGrams: 165,
+    });
+    const heavyDisc = simulateFlight(BUZZZ_SS, {
+      handedness: "RH",
+      throwType: "BH",
+      maxDistanceFt: 300,
+      weightGrams: 175,
+    });
+
+    assert.ok(lightDisc.effective.effectiveTurn < heavyDisc.effective.effectiveTurn);
+    assert.ok(lightDisc.effective.effectiveFade < heavyDisc.effective.effectiveFade);
+  });
 });
